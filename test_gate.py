@@ -209,7 +209,7 @@ rb = [p for p in seen if "rebuttals.md" in p]
 check("strict: rebuttals are read from the base commit, never the PR head", rb == [f"/repos/{gate.REPO}/contents/.verificate/rebuttals.md?ref=BASESHA"])
 check("strict: the reviewed code is still read from the PR head", any(p.endswith("a.py?ref=HEADSHA") for p in seen))
 seen.clear(); run_capturing("reject")
-check("reject: rebuttals still come from the PR head (unchanged)", [p for p in seen if "rebuttals.md" in p] == [f"/repos/{gate.REPO}/contents/.verificate/rebuttals.md?ref=HEADSHA"])
+check("reject: rebuttals also come from the base commit, never the PR head", [p for p in seen if "rebuttals.md" in p] == [f"/repos/{gate.REPO}/contents/.verificate/rebuttals.md?ref=BASESHA"])
 
 two = [{"filename": "bad.py", "status": "modified"}, {"filename": "good.py", "status": "modified"}]
 rc, reviewed = run("strict", two, {"bad.py": {"valid": True, "protection": "oops"}})
@@ -413,9 +413,12 @@ big_reject = {
 }
 big_pr = [{"filename": f"mod_{i}.py", "status": "modified"} for i in range(25)]
 _, _, big_body = outputs_of("reject", big_pr, verdicts={f["filename"]: big_reject for f in big_pr})
-check("large rejected PR comment stays under GitHub's 65536-char ceiling", len(big_body) < 65536)
+check("large rejected PR comment stays under COMMENT_MAX and keeps the veto footer",
+      len(big_body) <= gate.COMMENT_MAX and "deterministic reality gate vetoed" in big_body)
 check("triple backticks in fix_plan do not break out of the auto-fix code fence",
       big_body.count("```text") == 1 and big_body.split("```text", 1)[1].count("```") == 1)
+check("auto-fix prompt wraps findings as untrusted data and forbids editing .verificate/",
+      "<finding_data " in big_body and "NEVER edit `.verificate/`" in big_body and "(B) OVERRULE" not in big_body)
 
 os.unlink(_event.name)
 

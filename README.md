@@ -229,7 +229,7 @@ Use step outputs to auto-label rejected PRs, notify Slack/Teams, or feed securit
 - **How does the free tier work in CI?** With `id-token: write`, the action uses a signed GitHub OIDC JWT to meter per repository rather than per shared GitHub runner IP (which avoids unrelated repos exhausting your quota). You can also grab a free dedicated API key (no card) at [verificate.ai/auth/signup](https://verificate.ai/auth/signup).
 - **Do pull requests from forks get reviewed?** Yes. GitHub withholds repository secrets from fork PRs, but OIDC (`id-token: write`) still works cleanly without exposing any secret.
 - **What if Verificate is temporarily unreachable or quota is hit?** In default `reject` mode, the action retries transient failures (honouring `Retry-After`) and then **fails open** with a clear notice so your merges are never blocked. In `strict` mode, it **fails closed** by design.
-- **How do we contest a false positive?** Add a proof-backed entry to `.verificate/rebuttals.md` citing the spec, reference pattern, or invariant. The gate re-adjudicates on the next run and overturns sound rebuttals. (In `strict` mode, rebuttals are read only from the base branch after human review.)
+- **How do we contest a false positive?** Merge a proof-backed entry to `.verificate/rebuttals.md` on the base branch citing the spec, reference pattern, or invariant. The gate reads rebuttals only from the **base branch** (so an unreviewed PR can never self-overrule its own findings) and overturns sound rebuttals on subsequent runs.
 - **Where can I read full documentation?** See [verificate.ai/docs/gate](https://verificate.ai/docs/gate/) and the [Verificate Gate overview](https://verificate.ai/gate/).
 
 ---
