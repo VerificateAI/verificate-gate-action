@@ -419,6 +419,8 @@ check("triple backticks in fix_plan do not break out of the auto-fix code fence"
       big_body.count("```text") == 1 and big_body.split("```text", 1)[1].count("```") == 1)
 check("auto-fix prompt wraps findings as untrusted data, neutralises closing tags, and forbids editing .verificate/",
       "<finding_data " in big_body and "&lt;/finding_data>" in big_body and "NEVER edit `.verificate/`" in big_body and "(B) OVERRULE" not in big_body)
+rc, _ = run("reject", one, {"a.py": veto}, crash=True, via_entry=True)
+check("reject: a decided veto is never downgraded to fail-open 0 by a post-decision crash", rc == 1)
 
 os.unlink(_event.name)
 

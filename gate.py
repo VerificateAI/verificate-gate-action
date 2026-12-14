@@ -15,7 +15,7 @@ Env: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_EVENT_PATH, optional VERIFICATE_MCP
 VERIFICATE_API_KEY, FAIL_ON (reject|off|strict), MAX_FILES.
 """
 from __future__ import annotations
-import base64, json, os, re, sys, urllib.parse, urllib.error
+import base64, html, http.client, json, os, re, sys, urllib.parse, urllib.error
 
 # Load the sibling modules from the action directory only. The action runs under python -I, so
 # neither the PR workspace nor PYTHONPATH is on sys.path; this puts back exactly one trusted path.
@@ -28,12 +28,15 @@ from vg_policy import (BINARY_EXEC_EXT, GH_FILES_LIMIT, LANG, _s, cell, exit_cod
 
 COMMENT_MAX = 60000  # keep well under GitHub's 65536-char comment limit
 DETAILS_BUDGET = 48000  # reserve headroom for the auto-fix prompt (~8.5KB) and footers
+_DECIDED_RC = None  # records a decided exit code so entry() never downgrades a block to fail-open 0
 
 # Pure parsing at import; the warnings are printed by main(), not as an import side effect.
 FAIL_ON, _FAIL_ON_WARNING = parse_fail_on(os.environ.get("FAIL_ON", "reject"))
 MAX_FILES, _MAX_FILES_WARNING = parse_max_files(os.environ.get("MAX_FILES", "25"))
 
 def main():
+    global _DECIDED_RC
+    _DECIDED_RC = None
     mode = FAIL_ON
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as fh:
         ev = json.load(fh)
@@ -188,9 +191,10 @@ def main():
                           "steps": steps[:8], "plan": plan[:8],
                           "suggestions": (res.get("suggestions") or [])[:6]})
 
-    # Decide pass/fail immediately from the review results so a subsequent comment/output I/O error
+    # Decide pass/fail immediately from the review results so a subsequent comment/output error
     # can never turn a real veto or rejection into a fail-open exit 0.
     rc = exit_code(mode, vetoed_any, rejected_any, errors, dropped, incomplete_list)
+    _DECIDED_RC = rc
 
     reviewed_count = max(0, len(targets) - errors)
     lines = [MARK, "### 🛡️ Verificate Gate",
@@ -243,7 +247,8 @@ def main():
              "Then commit and push; the gate re-runs automatically.", ""]
         pused = 0
         for fx in fixes:
-            seg = [f"<finding_data file=\"{_clean_prompt_field(fx['file'], 160)}\">"]
+            attr_file = html.escape(_clean_prompt_field(fx["file"], 160), quote=True)
+            seg = [f'<finding_data file="{attr_file}">']
             if fx["plan"]:
                 for i, s in enumerate(fx["plan"], 1):
                     line = f"  {i}. Fix: {_clean_prompt_field(s.get('step'))}"
@@ -309,6 +314,7 @@ def main():
             head_lines.append(ln)
             hlen += len(ln) + 1
         body = "\n".join(head_lines) + "\n" + keep_tail
+    _io_errors = (OSError, urllib.error.URLError, http.client.HTTPException, ValueError)
     skip_stale_comment = False
     if head:
         try:
@@ -316,12 +322,12 @@ def main():
             if live and live != head:
                 print(f"::notice::PR head moved ({head[:12]} -> {live[:12]}); skipping stale comment update.")
                 skip_stale_comment = True
-        except (OSError, urllib.error.URLError, ValueError):
+        except _io_errors:
             pass
     if not skip_stale_comment:
         try:
             upsert_comment(pr, body)
-        except (OSError, urllib.error.URLError) as e:
+        except _io_errors as e:
             print(f"::warning::could not post comment ({type(e).__name__}); preserving gate verdict.")
 
     try:
@@ -348,10 +354,16 @@ def main():
 
 
 def entry():
-    """Process entry point. reject/off fail open on an unexpected error; strict fails closed."""
+    """Process entry point. reject/off fail open on an unexpected error; strict fails closed.
+    A blocking verdict already decided by main() is never downgraded to fail-open 0."""
+    global _DECIDED_RC
+    _DECIDED_RC = None
     try:
         return main()
     except Exception as e:
+        if _DECIDED_RC:
+            print(f"::warning::post-decision step failed ({type(e).__name__}); preserving blocking gate verdict.")
+            return _DECIDED_RC
         if FAIL_ON == "strict":
             print(f"::error::Verificate Gate errored ({type(e).__name__}); strict mode blocks the merge.")
             # Best effort: leave downstream jobs a verdict. A failure here must not mask the block.
