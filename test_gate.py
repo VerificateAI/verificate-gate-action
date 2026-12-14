@@ -372,12 +372,12 @@ check("strict: an unexpected error still writes verdict=error for downstream job
 os.environ.pop("GITHUB_OUTPUT", None); os.unlink(outs.name)
 
 
-def outputs_of(mode, files, **kw):
+def outputs_of(mode, files, verdicts=None, **kw):
     o = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8"); o.close()
     os.environ["GITHUB_OUTPUT"] = o.name
     posted.clear()
     try:
-        rc, _ = run(mode, files, {}, **kw)
+        rc, _ = run(mode, files, verdicts or {}, **kw)
         with open(o.name, encoding="utf-8") as fh:
             return rc, fh.read(), (posted[-1] if posted else "")
     finally:
@@ -391,6 +391,32 @@ check("strict: a truncated list with no targets is red in the check, the output 
       rc == 1 and "verdict=error" in out and "✅" not in body)
 rc, out, _ = outputs_of("reject", many, max_files=3)
 check("reject: over max-files the output stays approved (unchanged)", rc == 0 and "verdict=approved" in out)
+
+# revision 7: non-PR issue events, 65KB comment ceiling, fenced backticks, accurate files_reviewed
+set_event({"issue": {"number": 42}, "number": 42})
+rc, reviewed = run("reject", one, {})
+check("reject: an issues event with top-level 'number' is not mistaken for a pull request", rc == 0 and reviewed == [])
+rc, reviewed = run("strict", one, {})
+check("strict: an issues event with top-level 'number' blocks as non-PR", rc == 1 and reviewed == [])
+
+set_event({"pull_request": {"number": 7, "head": {"sha": "HEADSHA"}, "base": {"sha": "BASESHA"}}})
+rc, out, _ = outputs_of("reject", two, verdicts={"bad.py": ConnectionError("mcp down")})
+check("files_reviewed output counts only files actually reviewed (excludes errored)",
+      rc == 0 and "files_reviewed=1\n" in out and "files_errored=1\n" in out)
+
+big_reject = {
+    "valid": False,
+    "score": 12.0,
+    "protection": {"vetoed": True, "vetoed_by": ["code_reality_gate"]},
+    "issues": [f"Issue {i}: " + ("x" * 200) for i in range(8)],
+    "fix_plan": [{"step": f"Step {i} with ```fence``` " + ("y" * 200), "root_cause": "z" * 100} for i in range(8)],
+}
+big_pr = [{"filename": f"mod_{i}.py", "status": "modified"} for i in range(25)]
+_, _, big_body = outputs_of("reject", big_pr, verdicts={f["filename"]: big_reject for f in big_pr})
+check("large rejected PR comment stays under GitHub's 65536-char ceiling", len(big_body) < 65536)
+check("triple backticks in fix_plan do not break out of the auto-fix code fence",
+      big_body.count("```text") == 1 and big_body.split("```text", 1)[1].count("```") == 1)
+
 os.unlink(_event.name)
 
 print("\nGATE ACTION CONTRACT: " + ("FAILED %d" % len(fails) if fails else "PASSED"))

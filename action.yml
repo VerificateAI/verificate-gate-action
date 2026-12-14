@@ -1,5 +1,5 @@
 name: "Verificate Gate"
-description: "Merge gate for AI-written code: catches invented APIs, mocks-as-done and reward-gamed tests in PRs. ISO 5055 checks. Free, no signup."
+description: "AI code security & merge gate: blocks leaked secrets (CWE-532), injection, invented APIs & fake tests in PRs. ISO 5055. Free."
 branding: { icon: "shield", color: "green" }
 inputs:
   verificate-api-key:
@@ -34,7 +34,7 @@ outputs:
 runs:
   using: "composite"
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with: { python-version: "3.11" }
     - id: gate
       run: python -I "${{ github.action_path }}/gate.py"

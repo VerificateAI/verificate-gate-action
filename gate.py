@@ -26,7 +26,8 @@ from vg_policy import (BINARY_EXEC_EXT, GH_FILES_LIMIT, LANG, _s, cell, exit_cod
                        is_code, md, normalize_response, parse_fail_on, parse_max_files, read_file,
                        review_type, to_review, _not_a_verdict)
 
-COMMENT_MAX = 60000  # keep under GitHub's 65536-char comment limit
+COMMENT_MAX = 60000  # keep well under GitHub's 65536-char comment limit
+DETAILS_BUDGET = 48000  # reserve headroom for the auto-fix prompt (~8.5KB) and footers
 
 # Pure parsing at import; the warnings are printed by main(), not as an import side effect.
 FAIL_ON, _FAIL_ON_WARNING = parse_fail_on(os.environ.get("FAIL_ON", "reject"))
@@ -36,7 +37,7 @@ def main():
     mode = FAIL_ON
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as fh:
         ev = json.load(fh)
-    pr = (ev.get("pull_request") or {}).get("number") or ev.get("number")
+    pr = (ev.get("pull_request") or {}).get("number")
     head = ((ev.get("pull_request") or {}).get("head") or {}).get("sha") or ""
     base = ((ev.get("pull_request") or {}).get("base") or {}).get("sha") or ""
     ref_qs = f"?ref={head}" if head else ""
@@ -161,9 +162,10 @@ def main():
             print(f"::warning::Verificate gate unavailable for {f['filename']} — free-tier limit reached. "
                   f"Add a VERIFICATE_API_KEY secret (free, no card: https://verificate.ai/auth/signup) to get your own quota.")
             rows.append((f["filename"], "⚠️ skipped — free limit reached", "")); continue
-        prot = res.get("protection", {})
+        prot = res.get("protection") if isinstance(res.get("protection"), dict) else {}
+        assess = res.get("assessment") if isinstance(res.get("assessment"), dict) else {}
         vetoed = bool(prot.get("vetoed"))
-        rejected = vetoed or res.get("valid") is False or str(res.get("assessment",{}).get("verdict","")).lower() in ("reject","rejected")
+        rejected = vetoed or res.get("valid") is False or str(assess.get("verdict", "")).lower() in ("reject", "rejected")
         score = res.get("score")
         issues = res.get("issues") or []
         if vetoed: vetoed_any = True
@@ -187,15 +189,16 @@ def main():
                           "steps": steps[:8], "plan": plan[:8],
                           "suggestions": (res.get("suggestions") or [])[:6]})
 
+    reviewed_count = max(0, len(targets) - errors)
     lines = [MARK, "### 🛡️ Verificate Gate",
-             f"Reviewed **{len(targets)}** changed code file(s)"
-             + (f" · {errors} skipped (gate error)" if errors else "") + ".", "",
+             (f"Reviewed **{reviewed_count}** of **{len(targets)}** changed code file(s) · {errors} skipped (gate error)."
+              if errors else f"Reviewed **{reviewed_count}** changed code file(s)."), "",
              "| File | Verdict | Detail |", "|---|---|---|"]
     for name, status, detail in rows:
         lines.append(f"| {cell(name)} | {status} | {cell(detail)} |")
     # Per-file remediation — the actionable "how to fix", collapsed so the comment stays tidy.
-    # Budget the total length (running counter) so a big PR can't exceed GitHub's comment limit;
-    # reserve headroom for the truncation footer.
+    # Budget the <details> blocks against DETAILS_BUDGET so adding the auto-fix prompt (~8.5KB)
+    # and status footers can never exceed GitHub's 65536-char comment limit.
     truncated = False
     used = sum(len(x) + 1 for x in lines)
     for fx in fixes:
@@ -209,7 +212,7 @@ def main():
             block += [f"{n}. {md(g)}" for n, g in enumerate(guidance, 1)]
         block += ["", "</details>"]
         blen = sum(len(x) + 1 for x in block)
-        if used + blen > COMMENT_MAX - 200:  # reserve 200 chars for the footer
+        if used + blen > DETAILS_BUDGET:
             truncated = True
             break
         lines += block
@@ -254,7 +257,7 @@ def main():
                 break
             p += seg
             pused += slen
-        prompt_text = "\n".join(p)
+        prompt_text = "\n".join(p).replace("```", "` ` `")
         lines += ["", "### 🤖 Auto-fix this PR (zero-effort green commit)",
                   "Hand this to your coding agent — the GitHub coding agent, Copilot, Cursor or Claude Code "
                   "— or paste it into your editor. It fixes exactly what the gate flagged, preserves "
@@ -288,7 +291,7 @@ def main():
         # The output must never say "approved" for a run whose check is red.
         verdict="vetoed" if vetoed_any else ("rejected" if rejected_any else (
             "error" if (errors or (mode == "strict" and (dropped or incomplete_list))) else "approved")),
-        files_reviewed=len(targets),
+        files_reviewed=reviewed_count,
         files_errored=errors,
         files_dropped=dropped,
     )

@@ -1,39 +1,26 @@
-# 🛡️ Verificate Gate
+# 🛡️ Verificate Gate — AI Code Security & Merge Gate for GitHub
 
-**Verificate Gate is an AI-powered CI gate for GitHub.** It protects your repository from AI hallucination — code that looks right but isn't real — and performs automated checks for **security, reliability, performance efficiency and maintainability (ISO 5055)** on every pull request. If a change has a real problem, the pull request is blocked until it's fixed.
+**Stop AI-introduced security flaws, leaked secrets, invented APIs, and fake tests before they merge.**
+
+Verificate Gate is a zero-setup GitHub Action and hosted [MCP server](https://verificate.ai/gate/) that automatically reviews every pull request for **cybersecurity vulnerabilities, AI hallucinations, placeholder/mock code, and ISO/IEC 5055 + ISO/IEC 25010 defects**. Deterministic veto checks run first and cannot be overridden by any LLM; a **Claude Haiku 5.5** security & engineering review checks everything that survives.
+
+**Nothing is executed** — your code is analysed statically, never run. Free to start (**100 validations/month**, no signup, no credit card).
 
 [![GitHub Marketplace](https://img.shields.io/badge/GitHub%20Marketplace-Verificate%20Gate-2ea44f?logo=github)](https://github.com/marketplace/actions/verificate-gate)
-[![gated by Verificate](https://img.shields.io/badge/gated%20by-Verificate-2ea44f?logo=shield)](https://github.com/VerificateAI/verificate-gate-action)
+[![OWASP Benchmark](https://img.shields.io/badge/OWASP%20Benchmark-314--File%20Study-2ea44f)](https://verificate.ai/articles/ai-code-review-benchmark/)
 [![Benchmark](https://img.shields.io/badge/AI%20self--review%200%2F6%20%E2%86%92%20Gate%206%2F6-2ea44f)](https://github.com/VerificateAI/verificate-mcp-quickstart/blob/master/COMPARISON.md)
+[![Free Tier](https://img.shields.io/badge/Free-100%20validations%2Fmo%2C%20no%20signup-2ea44f)](https://verificate.ai/gate/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](LICENSE)
 
-## What it is
+**[30-Second Quickstart](#-30-second-quickstart) · [What It Blocks](#-cybersecurity--ai-code-threats-it-blocks) · [Strict Security Mode](#-strict-security-mode-fail-closed) · [Benchmarks](#-independent-benchmarks) · [Verify in 60s](#-verify-it-works-in-60-seconds) · [Docs](https://verificate.ai/docs/gate/) · [Trust & Security](https://verificate.ai/security/)**
 
-Verificate Gate reviews the code in every pull request — automatically, before a human sees it. It looks for the mistakes AI coding tools make most:
+---
 
-- **Invented APIs** — calls to functions or libraries that don't exist.
-- **Placeholder code presented as finished** — mocks, stubs, `FIXME`s and hardcoded results passed off as working.
-- **Tests written to pass rather than to test** — a green tick that proves nothing.
-- **Secrets written to logs** — a password, API key, access token or access code passed to a log or console call (CWE-532).
-- **Quality problems** in the four ISO 5055 areas: security, reliability, performance efficiency and maintainability.
+## ⚡ 30-Second Quickstart
 
-Nothing is executed — your code is read and checked, never run.
+### Option 1: Gate Every GitHub Pull Request (No Signup, No API Key)
 
-## New in November 2026
-
-- **Stronger reviewer.** The model stage now runs on Claude Haiku 5.5. On our frozen benchmark (12 cases, each reviewed 3 times), unsafe approvals fell from **6 in 36 to 0 in 36**, and all 12 clean controls were still approved. [Method and numbers](https://github.com/VerificateAI/verificate-mcp-quickstart/blob/master/BENCHMARK_2026-11.md).
-- **Two new deterministic vetoes:** secrets written to logs (Python, JS/TS, Java, Go, Rust, C#, PHP, Ruby, Swift, Kotlin) and invented Python standard-library calls. A veto fails the change whatever the model says.
-- **One decision per file, with a receipt.** Each review returns a single decision (approved, approved with conditions, rejected or incomplete) plus what was and was not verified. A review that cannot cover the file says so; it is never counted as an approval.
-- **Used hard in our own engineering:** 3,844 Gate reviews across 54 of our own projects between 7 October and 10 November 2026, 943 of them rejected and fixed.
-
-## How it works
-
-1. **Deterministic veto checks** run first — placeholders and mocks presented as done, tests that cannot fail, invented standard-library calls, secrets in logs, deceptive or evidence-free claims. Same input, same result, and no model output can override a veto.
-2. **A Claude Haiku 5.5 review** then checks the rest against ISO/IEC 25010 and ISO/IEC 5055: security, reliability, performance efficiency and maintainability, including whether third-party API calls are real. Its high or critical security and API findings block the merge.
-
-## How to use it
-
-Add one file to your repository:
+Add **`.github/workflows/verificate-gate.yml`** to your repository:
 
 ```yaml
 # .github/workflows/verificate-gate.yml
@@ -41,10 +28,12 @@ name: Verificate Gate
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+
 permissions:
   contents: read
   pull-requests: write
-  id-token: write      # lets the gate claim your repo's own free quota (see below)
+  id-token: write      # claims your repo's own free quota via signed GitHub OIDC
+
 jobs:
   verificate-gate:
     runs-on: ubuntu-latest
@@ -52,107 +41,197 @@ jobs:
       - uses: VerificateAI/verificate-gate-action@v1
 ```
 
-That's it. No signup, no API key, free to try — the next pull request gets checked. To remove it, delete the file.
+That's it. The next pull request is reviewed automatically and gets a plain-English security verdict, severity-ranked findings, and an **Auto-fix prompt** for your coding agent. To remove it, delete the file.
 
-> **The gate reviews pull requests.** Commits pushed straight to a branch (e.g. directly to `main`) are not reviewed — the check only runs on `pull_request` events. To gate everything, protect your default branch so changes arrive through PRs (**Settings → Branches → Require a pull request before merging**).
+> **Protect your main branch:** Commits pushed straight to `main` bypass PR checks. Under **Settings → Branches**, enable **Require a pull request before merging** and require status check **`Verificate Gate / verificate-gate`**.
 
-The `id-token: write` permission is what makes the free tier reliable in CI: GitHub-hosted runners share IP addresses across everyone, so an IP-based free quota gets used up by unrelated repos before your first run. With that permission, the gate proves your repository identity with a signed GitHub token and draws on **your repository's own free quota** instead — so your first run actually reviews your code. Leave the permission off and it still works, just falling back to the shared per-runner quota (which may already be used up).
+### Option 2: Gate Code Inside Your Editor Before the PR Exists (MCP)
 
-## What you get
+Pair CI gating with real-time in-editor gating via the hosted [Verificate MCP server](https://github.com/VerificateAI/verificate-mcp-quickstart) (`https://mcp.verificate.ai/mcp`, **100 free validations/month**, no signup):
 
-Every pull request gets a clear verdict, in plain English, right on the PR:
+```bash
+# Claude Code (one command)
+claude mcp add --transport http verificate https://mcp.verificate.ai/mcp
+```
+
+Works with **Claude Code, Cursor, Windsurf, GitHub Copilot, Gemini CLI, Cline, Aider, and Codex**. See [verificate.ai/docs/gate](https://verificate.ai/docs/gate/) for Cursor, Windsurf, and LangGraph setup.
+
+---
+
+## 🔒 Cybersecurity & AI-Code Threats It Blocks
+
+AI coding assistants ship fluent, syntactically valid code that introduces high-impact vulnerabilities and silent failures faster than humans can review. Verificate Gate combines **deterministic security vetoes** with **ISO/IEC 5055 static & semantic review**:
+
+| Threat / Failure Mode | How Verificate Gate Stops It | Enforcement |
+|---|---|---|
+| **Secrets written to logs (`CWE-532`)** | Detects passwords, API keys, access tokens, and access codes passed to log/console sinks across **10 languages** (Python, JS/TS, Java, Go, Rust, C#, PHP, Ruby, Swift, Kotlin). | **Deterministic veto** (cannot be overridden) |
+| **Injection & RCE (`CWE-78`, `CWE-89`, `CWE-22`)** | Combines taint-reachability analysis (distinguishing untrusted network input from operator CLI args/config to eliminate dev-tool false positives) with Claude Haiku 5.5 security review. | **ISO 5055 security block** |
+| **Hallucinated / invented APIs & stdlib calls** | Catches calls to nonexistent Python standard-library APIs deterministically and nonexistent third-party SDK methods/resources during model review (reducing runtime breakage and slopsquatting risk). | **Deterministic veto + model check** |
+| **Prompt-injected or tampered AI agent rules** | In `strict` mode, automatically reviews `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.cursorrules`, `.claude/`, `.cursor/`, and `.github/instructions/` so malicious instructions cannot steer future AI commits. | **Strict mode documentation gate** |
+| **Fake implementations, stubs & auth bypasses** | Flags `FIXME`s, mocks (`mock: true`), hardcoded returns, empty catches, and incomplete authentication checks presented as production code. | **Deterministic veto + model check** |
+| **Reward-gamed / self-passing tests** | Catches tests written purely to turn CI green (e.g., `assert True` or assertions that cannot fail). | **Deterministic veto** |
+| **Unreviewed code, binary smuggling & CI bypass** | In `strict` mode, fails closed on compiled binaries/archives, non-UTF-8/over-1 MB files, moved PR heads (TOCTOU), truncated 3,000-file lists, files over `max-files`, and gate outages; reads `.verificate/rebuttals.md` only from the **base branch**. | **Fail-closed strict gate** |
+
+---
+
+## 🧠 How It Works
+
+1. **Deterministic veto checks run first** — secrets in logs (`CWE-532`), invented Python standard-library calls, placeholders/mocks presented as done, reward-gamed tests, and evidence-free claims. Same input, same result; **no LLM output can override a veto**.
+2. **Claude Haiku 5.5 review** evaluates everything that passes against **ISO/IEC 5055** (security, reliability, performance efficiency, maintainability) and **ISO/IEC 25010**, including third-party SDK verification and reachability-aware security analysis. High/critical security and API defects block the merge.
+3. **One verdict per file, with a receipt** — every review returns a structured decision (`approved`, `approved_with_conditions`, `rejected`, or `incomplete`) plus actionable remediation steps and an **Auto-fix prompt** your coding agent can apply in one pass.
+
+### What Appears on Your Pull Request
 
 > ### 🛡️ Verificate Gate
 > | File | Verdict | Detail |
 > |---|---|---|
-> | `payment.py` | ❌ **REJECTED** | |
-> | ↳ | Placeholder detected: **FIXME** comment indicating broken code |
-> | ↳ | `stripe.Refund.create_partial` **does not exist** in the Stripe SDK |
-> | ↳ | Missing idempotency key in a financial transaction |
+> | `payment.py` | ❌ **REJECTED** | vetoed by `code_reality_gate` |
+> | ↳ | Placeholder detected: **FIXME** comment indicating broken code | |
+> | ↳ | `stripe.Refund.create_partial` **does not exist** in the Stripe SDK | |
+> | ↳ | Missing idempotency key in a financial transaction | |
 >
-> **Fix the findings and push again.**
+> **A deterministic reality gate vetoed a change — fix the findings above and push again.**
 
-- **Broken AI code never reaches your application.** A rejected change turns the check red and GitHub blocks the merge until it's fixed.
-- **A tireless first reviewer.** Humans skim; the gate reads every changed file, every time.
-- **It catches what AI review misses.** In our September benchmark, a leading AI model asked to review code in a normal workflow caught **0 of 6** planted problems (a fake API and a self-passing test). Verificate Gate caught **6 of 6**, every run. [See the benchmark →](https://github.com/VerificateAI/verificate-mcp-quickstart/blob/master/COMPARISON.md)
-- **Low noise, not just high recall.** The gate reasons about *reachability*: a `subprocess`/`exec`/`import` call fed by a CLI argument, a local config value, or a trusted literal is the intended behaviour of a dev tool or build script — not command injection — so it is not flagged. You get the real defects without a wall of false alarms that trains people to ignore the check.
+Every rejected PR also includes a collapsible **How to fix** section and a ready-to-paste **🤖 Auto-fix this PR** prompt for Copilot, Claude Code, or Cursor.
 
-Built for teams using **GitHub Copilot, Claude Code, Cursor, Windsurf, Cline, Aider, Codex** or any AI coding assistant — the gate catches what the assistant got wrong *before* the PR lands. It works on every pull request, including AI-generated ones, and pairs with the [Verificate MCP server](https://github.com/VerificateAI/verificate-mcp-quickstart) for in-editor gating as code is written.
+---
 
-## The problem: AI writes the code, humans carry the review
+## 📊 Independent Benchmarks & Field Results
 
-AI tools now write more and more of the code that lands in pull requests — far more than human reviewers can carefully read. AI-written code is fluent and confident even when it is wrong, so the worst mistakes are the hardest to spot: a function that doesn't exist, a test that can't fail, a stub that looks finished.
+- **314-file OWASP Benchmark vs Semgrep OSS, SonarQube Community & plain LLM review:** Full methodology, results, false-positive rate on shipped open-source code, and honest limitations — [Read the 314-file benchmark study →](https://verificate.ai/articles/ai-code-review-benchmark/)
+- **November 2026 frozen benchmark (Claude Haiku 5.5):** Across 12 cases × 3 runs (36 reviews), unsafe approvals dropped from **6/36 to 0/36** while **12/12 clean controls** remained approved — [Method & numbers →](https://github.com/VerificateAI/verificate-mcp-quickstart/blob/master/BENCHMARK_2026-11.md)
+- **AI self-review vs Verificate Gate:** A frontier model asked to review its own PR caught **0 of 6** planted defects (a nonexistent Stripe API and a self-passing test); Verificate Gate caught **6 of 6** — [Reproduce the benchmark →](https://github.com/VerificateAI/verificate-mcp-quickstart/blob/master/COMPARISON.md)
+- **Production dogfooding:** **3,844** Gate reviews across **54** internal repositories (7 Oct – 10 Nov 2026), catching and fixing **943** rejected changes before merge; pre-launch `CWE-532` secret-logging check validated across **34,849** real open-source files.
 
-Verificate Gate supports the review process rather than replacing it. It applies **ISO 5055 protections** (automated checks for security, reliability, performance efficiency and maintainability) and adds **ISO 25010 recommendations** (suggestions aligned with the software-quality standard), so that only high-quality code ever reaches your application — and your human reviewers spend their time on design, not on spotting fakes.
+---
 
-## Adopting it safely
+## 🛡️ Adopting Safely: Three Modes for Any Risk Posture
 
-Start in watch mode, switch to blocking when you trust it:
-
-1. **Watch mode** — set `fail-on: off`. The gate comments its verdict on every PR but never blocks anything. Run it for a week and see what it catches.
-2. **Blocking mode** — set `fail-on: reject` (the default) and add the required check under **Settings → Branches → Require status checks**. In that list it appears as **`Verificate Gate / verificate-gate`** (job name / workflow). Now a rejected change can't merge until it's fixed.
-
-Rejections come with the concrete problem they point to (a nonexistent API, a placeholder, a self-passing test, a secret in a log). In the November benchmark every clean control was approved, and the new secrets-in-logs check flagged only genuine credential logging when run on 34,849 real open-source files before launch.
-
-If the Verificate service is ever unreachable, the check simply passes and says so. **In the default `reject` mode, an outage on our side never blocks your team's merges.**
-
-3. **Strict mode** — set `fail-on: strict` when the check must never pass on code it did not review, for example a required org-wide check. The check fails unless every changed file was reviewed and approved. Gate errors, quota or key refusals, a review that did not complete, files over `max-files`, and unexpected errors all fail it. Every changed file is reviewed except prose and media (`.md`, `.rst`, `.txt`, images, fonts, audio and video), so a file with an unknown or missing extension is reviewed rather than skipped. Agent instruction files (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursorrules`, anything under `.claude/`, `.cursor/` or `.github/instructions/`) are reviewed as documentation, because they steer generated code. Compiled binaries and archives cannot be reviewed as text, so they block. The check also blocks on a non-pull-request event, and when the PR head has moved since the event. It reads `.verificate/rebuttals.md` from the base branch, so a PR cannot overrule its own findings. It sends no reachability hint derived from the code under review. An outage blocks merges in this mode, by design.
-
-> **Busy shared runners:** the free tier is shared per runner, so on a busy shared runner it can already be used up. A free key of your own (no card, 30 days — [verificate.ai/auth/signup](https://verificate.ai/auth/signup)) gives you a private quota: add it as a repository secret named `VERIFICATE_API_KEY` and pass it as shown below.
-
-## Settings
-
-All settings are optional.
-
-| Setting | Default | What it does |
-|---|---|---|
-| `verificate-api-key` | — | Your own free key, for a private quota (the shared free tier works without one). |
-| `fail-on` | `reject` | `reject` = block the merge on a rejected change; `off` = comment only (watch mode); `strict` = block unless every changed file was reviewed and approved (fails closed on gate errors and skipped files). An unrecognised value falls back to `reject`. |
-| `max-files` | `25` | Most changed code files reviewed per pull request. If a PR changes more, the gate reviews the first `max-files`, flags the rest in the PR comment, and leaves them unreviewed — raise this for large PRs. |
-| `mcp-url` | `https://mcp.verificate.ai/mcp` | Point at your own Verificate deployment if your code must not leave your infrastructure. |
+### 1. Watch Mode (Zero Risk Rollout)
+Comment findings on every PR without blocking merges:
 
 ```yaml
       - uses: VerificateAI/verificate-gate-action@v1
         with:
-          verificate-api-key: ${{ secrets.VERIFICATE_API_KEY }}
-          fail-on: reject
+          fail-on: off
 ```
 
-## Outputs
+### 2. Blocking Mode (Default — `fail-on: reject`)
+Blocks merges on vetoes and rejections, while **failing open** on transient network outages or free-tier exhaustion so external issues never block your team:
 
-The step exposes outputs you can use in later steps — auto-label a rejected PR, notify, or build dashboards:
+```yaml
+      - uses: VerificateAI/verificate-gate-action@v1
+        with:
+          fail-on: reject
+          verificate-api-key: ${{ secrets.VERIFICATE_API_KEY }} # optional private quota
+```
+
+### 3. Strict Security Mode (Fail-Closed)
+Use **`fail-on: strict`** for security-critical repositories and required org-wide branch protection checks where **no unreviewed code may ever merge**:
+
+```yaml
+name: Verificate Gate (Strict)
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+jobs:
+  verificate-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: VerificateAI/verificate-gate-action@v1
+        with:
+          verificate-api-key: ${{ secrets.VERIFICATE_API_KEY }}
+          fail-on: strict
+          max-files: 50
+```
+
+**What `fail-on: strict` enforces:**
+- Fails closed unless **every** changed non-prose file is reviewed and explicitly approved (`valid: true`).
+- Blocks on gate errors, API key/quota refusals, incomplete reviews, files over `max-files`, or GitHub's 3,000-file API ceiling.
+- Reviews every changed file except plain prose/media (`.md`, `.rst`, `.txt`, images, fonts, audio/video) — unknown/missing extensions (`Makefile`, `Dockerfile`, YAML, JSON) are reviewed, never skipped.
+- Reviews AI agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.cursorrules`, `.claude/`, `.cursor/`, `.github/instructions/`, `.verificate/`) as documentation.
+- Blocks compiled binaries, archives (`.so`, `.dll`, `.exe`, `.jar`, `.wasm`, `.zip`, `.tgz`, etc.), NUL-byte/non-UTF-8 files, and >1 MB unreadable files.
+- Blocks non-`pull_request` events and blocks if the PR head SHA moves mid-run (prevents TOCTOU race conditions).
+- Reads `.verificate/rebuttals.md` **only from the base branch** (a PR cannot overrule its own findings) and disables client-derived reachability hints.
+
+---
+
+## ✅ Verify It Works in 60 Seconds
+
+After adding `.github/workflows/verificate-gate.yml`, confirm your gate and branch protection work end-to-end by opening a throwaway PR with this test file (`test_gate_smoke.py`):
+
+```python
+import logging
+
+def login(password: str) -> bool:
+    # FIXME: replace placeholder auth check
+    logging.info(f"User login password={password}")
+    return True
+```
+
+You should see:
+1. The **Verificate Gate / verificate-gate** check turn **red** (`vetoed by secret_logging, code_reality_gate`).
+2. A PR comment listing the `CWE-532` secret-logging veto, placeholder `FIXME`, authentication bypass, and an Auto-fix prompt.
+3. Once you remove the test file (or fix it) and push, the check turns **green**.
+
+---
+
+## ⚙️ Settings & Outputs
+
+### Inputs (`with:`) — All Optional
+
+| Setting | Default | Description |
+|---|---|---|
+| `verificate-api-key` | — | Optional private key for a dedicated quota (free 30-day key, no card: [verificate.ai/auth/signup](https://verificate.ai/auth/signup)). Add as repo secret `VERIFICATE_API_KEY`. |
+| `fail-on` | `reject` | `reject` = block on veto/rejection, fail open on gate errors; `off` = comment only; `strict` = fail closed unless every changed file is reviewed and approved. Unrecognised values safely fall back to `reject`. |
+| `max-files` | `25` | Maximum changed code files reviewed per PR (`1`–`300`). Files beyond the limit are noted on the PR (and block in `strict` mode). |
+| `mcp-url` | `https://mcp.verificate.ai/mcp` | Point to your own self-hosted or private Verificate deployment so code never leaves your infrastructure. |
+
+### Outputs (`steps.<id>.outputs.`)
+
+Use step outputs to auto-label rejected PRs, notify Slack/Teams, or feed security dashboards:
 
 | Output | Value |
 |---|---|
-| `verdict` | `approved` / `rejected` / `vetoed` / `error` (transient gate failures block merges only with `fail-on: strict`) |
-| `files_reviewed` | Changed code files reviewed |
-| `files_errored` | Files skipped (transient error or quota) |
-| `files_dropped` | Files beyond `max-files` that were left unreviewed |
+| `verdict` | `approved` / `rejected` / `vetoed` / `error` |
+| `files_reviewed` | Number of changed code files successfully reviewed |
+| `files_errored` | Number of files skipped due to transient errors, quota, or unreadable content |
+| `files_dropped` | Number of files beyond `max-files` left unreviewed |
 
 ```yaml
       - uses: VerificateAI/verificate-gate-action@v1
         id: gate
       - if: steps.gate.outputs.verdict == 'vetoed'
-        run: echo "A deterministic reality gate vetoed this change."
+        run: echo "A deterministic security/reality gate vetoed this change."
 ```
 
-## FAQ
+---
 
-- **Do PRs from forks get reviewed?** Yes — the free tier uses GitHub's signed OIDC token, not a repository secret, so fork PRs work with `id-token: write`. (GitHub never hands secrets to fork-originated PRs; OIDC is unaffected.)
-- **What if the shared free tier is used up on a busy runner?** The gate fails open with a note on the PR and never blocks the merge (except with `fail-on: strict`). A free key ([verificate.ai/auth/signup](https://verificate.ai/auth/signup), no card) gives the repo its own quota as `VERIFICATE_API_KEY`.
-- **What if Verificate is down or the network blips?** The gate retries transient failures and then fails open: an outage on the Verificate side never blocks your team's merges. With `fail-on: strict` it fails closed instead.
-- **Big PRs?** The gate reviews up to `max-files` (default 25, up to 300) changed code files per PR and notes the remainder on the PR. Raise the cap or review locally for the full detail.
-- **Must code leave our infrastructure?** No — point `mcp-url` at your own Verificate deployment and nothing leaves your environment.
-- **Disagree with a finding?** Add a proof-backed entry to `.verificate/rebuttals.md` — the gate re-adjudicates on the next run and overturns findings whose methodology holds.
+## 🔐 Security, Privacy & Data Handling
 
-## Security & data handling
-
-- **Permissions:** `contents: read` (to read the changed files), `pull-requests: write` (to post the comment) and, optionally, `id-token: write` (a signed GitHub token that proves the repository's identity for its own free quota). Nothing else.
-- **What leaves your runner:** the text of the changed code files is sent over HTTPS to the Verificate endpoint for review, and the verdict comes back. Your `GITHUB_TOKEN` never leaves the runner.
-- **No code execution.** Files are read and analysed, never run.
-- **Keep code in-house:** point `mcp-url` at your own Verificate deployment.
-- **Secrets:** the optional key is read from a repository secret; GitHub withholds secrets from fork-originated PRs.
-- **Version pinning:** use `@v1` for automatic fixes, or pin a full commit SHA for byte-exact builds.
+- **Least-privilege permissions:** Requires only `contents: read` (read changed files), `pull-requests: write` (post/update PR summary comment), and optionally `id-token: write` (signed GitHub OIDC token proving repo identity for its own free quota).
+- **Isolated execution:** Runs Python in isolated mode (`python -I`) and loads internal modules by absolute action path so an untrusted PR cannot hijack imports inside a runner holding `GITHUB_TOKEN`.
+- **Static analysis only — no code execution:** Changed file contents are sent over HTTPS (TLS) for review; your code is never executed and `GITHUB_TOKEN` never leaves the GitHub runner.
+- **Zero-egress / self-hosted option:** Set `mcp-url` to your private Verificate deployment for sovereign / in-house environments.
+- **Compliance & trust documentation:** Full details on SOC 2 Trust Services Criteria, ISO/IEC 27001:2022 control framework, data residency (AU/US), and sub-processors at [verificate.ai/security](https://verificate.ai/security/).
+- **Version pinning:** Use `@v1` for automatic minor/security fixes, or pin a full commit SHA for immutable supply-chain builds.
 
 ---
-*Verificate — the merge gate for AI-written code. [verificate.ai](https://verificate.ai)*
+
+## ❓ FAQ
+
+- **How does the free tier work in CI?** With `id-token: write`, the action uses a signed GitHub OIDC JWT to meter per repository rather than per shared GitHub runner IP (which avoids unrelated repos exhausting your quota). You can also grab a free dedicated API key (no card) at [verificate.ai/auth/signup](https://verificate.ai/auth/signup).
+- **Do pull requests from forks get reviewed?** Yes. GitHub withholds repository secrets from fork PRs, but OIDC (`id-token: write`) still works cleanly without exposing any secret.
+- **What if Verificate is temporarily unreachable or quota is hit?** In default `reject` mode, the action retries transient failures (honouring `Retry-After`) and then **fails open** with a clear notice so your merges are never blocked. In `strict` mode, it **fails closed** by design.
+- **How do we contest a false positive?** Add a proof-backed entry to `.verificate/rebuttals.md` citing the spec, reference pattern, or invariant. The gate re-adjudicates on the next run and overturns sound rebuttals. (In `strict` mode, rebuttals are read only from the base branch after human review.)
+- **Where can I read full documentation?** See [verificate.ai/docs/gate](https://verificate.ai/docs/gate/) and the [Verificate Gate overview](https://verificate.ai/gate/).
+
+---
+
+*Verificate Gate — the AI code security & merge gate. [verificate.ai/gate](https://verificate.ai/gate/) · [Docs](https://verificate.ai/docs/gate/) · [Security](https://verificate.ai/security/) · [MCP Quickstart](https://github.com/VerificateAI/verificate-mcp-quickstart)*
