@@ -15,7 +15,7 @@ Env: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_EVENT_PATH, optional VERIFICATE_MCP
 VERIFICATE_API_KEY, FAIL_ON (reject|off|strict), MAX_FILES.
 """
 from __future__ import annotations
-import base64, json, os, sys, urllib.parse, urllib.error
+import base64, json, os, re, sys, urllib.parse, urllib.error
 
 # Load the sibling modules from the action directory only. The action runs under python -I, so
 # neither the PR workspace nor PYTHONPATH is on sys.path; this puts back exactly one trusted path.
@@ -188,6 +188,10 @@ def main():
                           "steps": steps[:8], "plan": plan[:8],
                           "suggestions": (res.get("suggestions") or [])[:6]})
 
+    # Decide pass/fail immediately from the review results so a subsequent comment/output I/O error
+    # can never turn a real veto or rejection into a fail-open exit 0.
+    rc = exit_code(mode, vetoed_any, rejected_any, errors, dropped, incomplete_list)
+
     reviewed_count = max(0, len(targets) - errors)
     lines = [MARK, "### 🛡️ Verificate Gate",
              (f"Reviewed **{reviewed_count}** of **{len(targets)}** changed code file(s) · {errors} skipped (gate error)."
@@ -227,7 +231,9 @@ def main():
     prompt_lines = []
     if fixes:
         def _clean_prompt_field(val, limit=240):
-            return _s(val)[:limit].replace("```", "").replace("~~~", "")
+            s = _s(val).replace("```", "").replace("~~~", "")
+            s = re.sub(r"</?finding_data", lambda m: "&lt;" + m.group(0)[1:], s, flags=re.I)
+            return s[:limit]
 
         p = ["You are resolving a pull request that failed the Verificate security & quality gate.",
              "Apply ONLY the code fixes described for the flagged files below. Do not touch unrelated code,",
@@ -303,18 +309,33 @@ def main():
             head_lines.append(ln)
             hlen += len(ln) + 1
         body = "\n".join(head_lines) + "\n" + keep_tail
-    upsert_comment(pr, body)
+    skip_stale_comment = False
+    if head:
+        try:
+            live = ((gh(f"/repos/{REPO}/pulls/{pr}").get("head") or {}).get("sha") or "")
+            if live and live != head:
+                print(f"::notice::PR head moved ({head[:12]} -> {live[:12]}); skipping stale comment update.")
+                skip_stale_comment = True
+        except (OSError, urllib.error.URLError, ValueError):
+            pass
+    if not skip_stale_comment:
+        try:
+            upsert_comment(pr, body)
+        except (OSError, urllib.error.URLError) as e:
+            print(f"::warning::could not post comment ({type(e).__name__}); preserving gate verdict.")
 
-    set_output(
-        # The output must never say "approved" for a run whose check is red.
-        verdict="vetoed" if vetoed_any else ("rejected" if rejected_any else (
-            "error" if (errors or (mode == "strict" and (dropped or incomplete_list))) else "approved")),
-        files_reviewed=reviewed_count,
-        files_errored=errors,
-        files_dropped=dropped,
-    )
+    try:
+        set_output(
+            # The output must never say "approved" for a run whose check is red.
+            verdict="vetoed" if vetoed_any else ("rejected" if rejected_any else (
+                "error" if (errors or (mode == "strict" and (dropped or incomplete_list))) else "approved")),
+            files_reviewed=reviewed_count,
+            files_errored=errors,
+            files_dropped=dropped,
+        )
+    except OSError as e:
+        print(f"::warning::could not write step outputs ({type(e).__name__}); preserving gate verdict.")
 
-    rc = exit_code(mode, vetoed_any, rejected_any, errors, dropped, incomplete_list)
     if rc and (vetoed_any or rejected_any):
         why = "VETOED by a deterministic reality gate" if vetoed_any else "REJECTED"
         print(f"::error::Verificate Gate: a change was {why} — blocking merge until fixed.")
